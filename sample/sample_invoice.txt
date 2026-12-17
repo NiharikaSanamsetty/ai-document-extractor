@@ -1,0 +1,31 @@
+Brightpath Studio LLC
+1200 Peachtree Walk NE, Suite 400
+Atlanta, GA 30309
+hello@brightpathstudio.example
+
+INVOICE
+
+Invoice Number: INV-2026-1042
+Invoice Date: December 1, 2026
+Due Date: December 31, 2026
+
+Bill To: Acme Retail Group
+Attn: Accounts Payable
+55 Commerce Drive
+Charlotte, NC 28202
+
+Description                  Quantity    Unit Price    Amount
+Brand design services        10          $120.00       $1,200.00
+Content writing              5           $80.00        $400.00
+Website hosting (monthly)    1           $49.00        $49.00
+
+Subtotal: $1,649.00
+Tax (8%): $131.92
+Total: $1,780.92
+Amount Due: $1,780.92
+
+Payment Terms: Net 30. Please reference the invoice number with your payment.
+Thank you for your business!
+
+Note: Brightpath Studio LLC and Acme Retail Group are fictional. This sample
+invoice is included only so you can demo the extractor instantly.

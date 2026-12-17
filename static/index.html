@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Document Extractor</title>
+<style>
+  :root { --navy:#0a2540; --teal:#0e9594; --bg:#f4f7fa; --card:#fff; --muted:#5b6b7c; --border:#dbe4ec; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background:var(--bg); color:#14232f; }
+  header { background: linear-gradient(120deg, var(--navy), #0b4f5c); color:#fff; padding:28px 20px; }
+  header h1 { margin:0 0 6px; font-size:28px; }
+  header p { margin:0; opacity:.88; }
+  main { max-width: 960px; margin: 24px auto 48px; padding: 0 16px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:20px; }
+  .card h2 { margin:0 0 14px; font-size:18px; }
+  button { background:var(--teal); color:#fff; border:0; border-radius:8px; padding:10px 16px; font-size:15px; cursor:pointer; }
+  button.secondary { background:#e8eff5; color:#14232f; }
+  button:hover { filter:brightness(1.07); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  textarea { width:100%; min-height:130px; border:1px solid var(--border); border-radius:8px; padding:10px; font:inherit; margin-top:12px; }
+  .muted { color:var(--muted); font-size:14px; }
+  .badge { display:inline-block; background:var(--navy); color:#fff; border-radius:999px; padding:3px 12px; font-size:13px; text-transform:capitalize; }
+  table { width:100%; border-collapse:collapse; font-size:14px; margin-top:8px; }
+  th, td { text-align:left; padding:8px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  .conf { white-space:nowrap; }
+  .evidence { color:var(--muted); font-size:13px; }
+  pre { background:#0d1b2a; color:#d6e6f2; border-radius:10px; padding:16px; overflow:auto; font-size:13px; max-height:480px; }
+  .warning { background:#fff4e0; border:1px solid #f0d9a8; border-radius:8px; padding:10px 14px; margin:8px 0; font-size:14px; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Document Extractor</h1>
+  <p>Upload an invoice, receipt, or contract — get clean structured JSON, with evidence for every field.</p>
+</header>
+<main>
+  <section class="card">
+    <h2>1. Add a document</h2>
+    <div class="row">
+      <input type="file" id="file" accept=".pdf,.txt,.md">
+      <button id="uploadBtn">Upload &amp; extract</button>
+      <button class="secondary" id="sampleInvoiceBtn">Try sample invoice</button>
+      <button class="secondary" id="sampleContractBtn">Try sample contract</button>
+    </div>
+    <p class="muted">Supported: PDF, TXT, Markdown. Or paste document text below. <span id="mode"></span></p>
+    <textarea id="paste" placeholder="Paste invoice / receipt / contract text here..."></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="pasteBtn">Extract from text</button>
+    </div>
+    <p class="muted" id="status"></p>
+  </section>
+
+  <section class="card hidden" id="results">
+    <h2>2. Extracted data <span class="badge" id="docType"></span></h2>
+    <div id="warnings"></div>
+    <h3>Fields</h3>
+    <table><thead><tr><th>Field</th><th>Value</th><th>Confidence</th><th>Evidence (from the document)</th></tr></thead>
+    <tbody id="fieldsBody"></tbody></table>
+    <div id="itemsWrap">
+      <h3>Line items</h3>
+      <table><thead><tr><th>Description</th><th>Qty</th><th>Unit price</th><th>Amount</th><th>Evidence</th></tr></thead>
+      <tbody id="itemsBody"></tbody></table>
+    </div>
+    <div id="termsWrap">
+      <h3>Key terms</h3>
+      <table><thead><tr><th>Term</th><th>Evidence (from the document)</th></tr></thead>
+      <tbody id="termsBody"></tbody></table>
+    </div>
+    <h3>JSON</h3>
+    <div class="row">
+      <button class="secondary" id="copyBtn">Copy JSON</button>
+      <button class="secondary" id="downloadBtn">Download JSON</button>
+    </div>
+    <pre id="json"></pre>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let lastResult = null;
+
+async function health() {
+  try {
+    const r = await fetch('/api/health'); const d = await r.json();
+    $('mode').textContent = 'Mode: ' + d.mode + (d.mode === 'local-rules' ? ' (no API key needed)' : '');
+  } catch (e) { /* health is informational only */ }
+}
+health();
+
+function setStatus(msg) { $('status').textContent = msg; }
+
+async function run(request, label) {
+  setStatus(label + '...');
+  try {
+    const r = await request;
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || 'Extraction failed');
+    lastResult = data;
+    render(data);
+    setStatus('Done — extracted from ' + (data.filename || 'document') + ' (' + data.mode + ' mode).');
+  } catch (e) {
+    setStatus('Error: ' + e.message);
+  }
+}
+
+$('uploadBtn').onclick = () => {
+  const f = $('file').files[0];
+  if (!f) { setStatus('Choose a file first, or try a sample.'); return; }
+  const form = new FormData(); form.append('file', f);
+  run(fetch('/api/extract/file', { method: 'POST', body: form }), 'Extracting ' + f.name);
+};
+$('pasteBtn').onclick = () => {
+  const text = $('paste').value.trim();
+  if (!text) { setStatus('Paste some document text first.'); return; }
+  run(fetch('/api/extract/text', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text })
+  }), 'Extracting pasted text');
+};
+$('sampleInvoiceBtn').onclick = () =>
+  run(fetch('/api/sample/invoice', { method: 'POST' }), 'Extracting sample invoice');
+$('sampleContractBtn').onclick = () =>
+  run(fetch('/api/sample/contract', { method: 'POST' }), 'Extracting sample contract');
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmtValue(v) {
+  if (Array.isArray(v)) return v.map(esc).join('<br>');
+  if (typeof v === 'number') return esc(v.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}));
+  return esc(v);
+}
+
+function render(d) {
+  $('results').classList.remove('hidden');
+  $('docType').textContent = d.document_type.value +
+    ' · confidence ' + Math.round(d.document_type.confidence * 100) + '%';
+  $('warnings').innerHTML = (d.warnings || [])
+    .map(w => '<div class="warning">' + esc(w) + '</div>').join('');
+
+  const fields = Object.entries(d.fields || {});
+  $('fieldsBody').innerHTML = fields.length ? fields.map(([name, f]) =>
+    '<tr><td>' + esc(name.replaceAll('_', ' ')) + '</td><td><strong>' + fmtValue(f.value) +
+    '</strong></td><td class="conf">' + Math.round(f.confidence * 100) + '%</td>' +
+    '<td class="evidence">' + esc(f.evidence) + '</td></tr>').join('')
+    : '<tr><td colspan="4" class="evidence">No fields extracted.</td></tr>';
+
+  const items = d.line_items || [];
+  $('itemsWrap').classList.toggle('hidden', !items.length);
+  $('itemsBody').innerHTML = items.map(i =>
+    '<tr><td>' + esc(i.description) + '</td><td>' + esc(i.quantity ?? '—') +
+    '</td><td>' + fmtValue(i.unit_price ?? '—') + '</td><td><strong>' + fmtValue(i.amount) +
+    '</strong></td><td class="evidence">' + esc(i.evidence) + '</td></tr>').join('');
+
+  const terms = d.key_terms || [];
+  $('termsWrap').classList.toggle('hidden', !terms.length);
+  $('termsBody').innerHTML = terms.map(t =>
+    '<tr><td>' + esc(t.term.replaceAll('_', ' ')) + '</td><td class="evidence">' +
+    esc(t.evidence) + '</td></tr>').join('');
+
+  $('json').textContent = JSON.stringify(d, null, 2);
+  $('results').scrollIntoView({ behavior: 'smooth' });
+}
+
+$('copyBtn').onclick = async () => {
+  if (lastResult) { await navigator.clipboard.writeText(JSON.stringify(lastResult, null, 2)); setStatus('JSON copied.'); }
+};
+$('downloadBtn').onclick = () => {
+  if (!lastResult) return;
+  const blob = new Blob([JSON.stringify(lastResult, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'extracted.json'; a.click();
+  URL.revokeObjectURL(a.href);
+};
+</script>
+</body>
+</html>
